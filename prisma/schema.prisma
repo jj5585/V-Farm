@@ -1,0 +1,379 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  authId    String   @unique // Supabase Auth UUID
+  email     String   @unique
+  name      String
+  avatarUrl String?
+  phone     String?
+  role      String   @default("owner") // Legacy default; per-farm role lives in FarmMember
+  createdAt DateTime @default(now())
+
+  ownedFarms        Farm[]             @relation("FarmOwner")
+  farmMemberships   FarmMember[]
+  sentInvites       FarmInvite[]       @relation("InviteSender")
+  createdCategories WorkerCategory[]   @relation("CategoryCreator")
+  loggedAttendance  AttendanceLog[]    @relation("AttendanceLogger")
+  loggedAdvances    WorkerAdvance[]    @relation("AdvanceLogger")
+  approvedPayouts   PayrollPayout[]    @relation("PayoutApprover")
+  loggedRain        RainLog[]          @relation("RainLogger")
+  updatedInputs     InputItem[]        @relation("InputUpdater")
+  createdPresets    FertilizerPreset[] @relation("PresetCreator")
+  loggedFertilizers FertilizerLog[]    @relation("FertilizerLogger")
+  loggedExpenses    FarmExpense[]      @relation("ExpenseLogger")
+  loggedHarvests    HarvestSale[]      @relation("HarvestLogger")
+  createdTasks      Task[]             @relation("TaskCreator")
+  auditEvents       AuditEvent[]
+}
+
+model Farm {
+  id             String   @id @default(cuid())
+  ownerId        String
+  name           String
+  location       String
+  totalAreaAcres Float
+  primaryCrops   String
+  currency       String   @default("INR")
+  paydayOfWeek   Int      @default(6) // 6 = Saturday
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  owner            User               @relation("FarmOwner", fields: [ownerId], references: [id])
+  members          FarmMember[]
+  invites          FarmInvite[]
+  plots            Plot[]
+  workerCategories WorkerCategory[]
+  workers          Worker[]
+  tasks            Task[]
+  attendanceLogs   AttendanceLog[]
+  advances         WorkerAdvance[]
+  payouts          PayrollPayout[]
+  rainLogs         RainLog[]
+  inputItems       InputItem[]
+  presets          FertilizerPreset[]
+  fertilizerLogs   FertilizerLog[]
+  expenses         FarmExpense[]
+  harvestSales     HarvestSale[]
+  auditEvents      AuditEvent[]
+}
+
+model FarmMember {
+  id       String   @id @default(cuid())
+  farmId   String
+  userId   String
+  role     String   @default("MANAGER") // "OWNER" | "MANAGER"
+  joinedAt DateTime @default(now())
+
+  farm Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([farmId, userId])
+}
+
+model FarmInvite {
+  id          String   @id @default(cuid())
+  farmId      String
+  email       String?
+  token       String   @unique
+  role        String   @default("MANAGER") // "OWNER" | "MANAGER"
+  status      String   @default("PENDING") // "PENDING" | "ACCEPTED" | "REVOKED"
+  invitedById String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  farm      Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  invitedBy User @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+}
+
+model Plot {
+  id        String   @id @default(cuid())
+  farmId    String
+  name      String
+  cropType  String
+  areaAcres Float
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  tasks          Task[]
+  attendanceLogs AttendanceLog[]
+  fertilizerLogs FertilizerLog[]
+  expenses       FarmExpense[]
+  harvestSales   HarvestSale[]
+}
+
+model WorkerCategory {
+  id            String   @id @default(cuid())
+  farmId        String
+  name          String
+  payType       String   // "daily" | "piece_rate"
+  defaultRate   Float
+  unitLabel     String   // "day", "kg", "tree"
+  isOwnerOnly   Boolean  @default(false)
+  createdById   String
+  createdByRole String   // "owner" | "manager"
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  createdBy      User            @relation("CategoryCreator", fields: [createdById], references: [id])
+  workers        Worker[]
+  attendanceLogs AttendanceLog[]
+}
+
+model Worker {
+  id                 String   @id @default(cuid())
+  farmId             String
+  categoryId         String
+  name               String
+  phone              String?
+  customRateOverride Float?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  category       WorkerCategory  @relation(fields: [categoryId], references: [id])
+  attendanceLogs AttendanceLog[]
+  advances       WorkerAdvance[]
+  payouts        PayrollPayout[]
+}
+
+model Task {
+  id            String   @id @default(cuid())
+  farmId        String
+  plotId        String?
+  title         String
+  scheduledDate String   // YYYY-MM-DD
+  status        String   @default("planned") // "planned" | "in_progress" | "completed" | "cancelled"
+  notes         String?
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  plot           Plot?           @relation(fields: [plotId], references: [id], onDelete: SetNull)
+  createdBy      User            @relation("TaskCreator", fields: [createdById], references: [id])
+  attendanceLogs AttendanceLog[]
+}
+
+model AttendanceLog {
+  id              String    @id @default(cuid())
+  farmId          String
+  workerId        String
+  categoryId      String
+  plotId          String?
+  taskId          String?
+  logDate         String    // YYYY-MM-DD
+  attendanceValue Float     @default(1.0) // 1.0 = Full, 0.5 = Half, 0.0 = Absent
+  pieceUnits      Float     @default(0)
+  overtimeHours   Float     @default(0)
+  overtimeAmount  Float     @default(0)
+  appliedRate     Float     // Immutable rate snapshot on logDate
+  calculatedWage  Float
+  payrollStatus   String    @default("unpaid") // "unpaid" | "paid"
+  paidAt          DateTime?
+  notes           String?
+  loggedById      String
+  createdAt       DateTime  @default(now())
+
+  farm     Farm           @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  worker   Worker         @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  category WorkerCategory @relation(fields: [categoryId], references: [id])
+  plot     Plot?          @relation(fields: [plotId], references: [id], onDelete: SetNull)
+  task     Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  loggedBy User           @relation("AttendanceLogger", fields: [loggedById], references: [id])
+}
+
+model WorkerAdvance {
+  id         String    @id @default(cuid())
+  farmId     String
+  workerId   String
+  amount     Float
+  givenDate  String    // YYYY-MM-DD
+  isSettled  Boolean   @default(false)
+  settledAt  DateTime?
+  notes      String?
+  loggedById String
+  createdAt  DateTime  @default(now())
+
+  farm     Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  loggedBy User   @relation("AdvanceLogger", fields: [loggedById], references: [id])
+}
+
+model PayrollPayout {
+  id               String   @id @default(cuid())
+  farmId           String
+  workerId         String
+  periodStart      String   // YYYY-MM-DD
+  periodEnd        String   // YYYY-MM-DD
+  grossWages       Float
+  advancesDeducted Float
+  netPaid          Float
+  paidAt           DateTime @default(now())
+  approvedById     String
+  notes            String?
+
+  farm       Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  worker     Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  approvedBy User   @relation("PayoutApprover", fields: [approvedById], references: [id])
+}
+
+model RainLog {
+  id         String   @id @default(cuid())
+  farmId     String
+  logDate    String   // YYYY-MM-DD
+  intensity  String   // "none" | "drizzle" | "heavy"
+  rainfallMm Float?
+  notes      String?
+  loggedById String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  farm     Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  loggedBy User @relation("RainLogger", fields: [loggedById], references: [id])
+
+  @@unique([farmId, logDate])
+}
+
+model InputItem {
+  id                String   @id @default(cuid())
+  farmId            String
+  name              String
+  category          String   // "fertilizer" | "pesticide" | "manure" | "micronutrient" | "other"
+  unit              String   // "kg" | "bag" | "liter" | "ml"
+  currentUnitRate   Float
+  currentStock      Float    @default(0)
+  lowStockThreshold Float    @default(10)
+  updatedById       String
+  updatedByRole     String   @default("owner")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  farm        Farm                   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  updatedBy   User                   @relation("InputUpdater", fields: [updatedById], references: [id])
+  presetItems FertilizerPresetItem[]
+  logItems    FertilizerLogItem[]
+}
+
+model FertilizerPreset {
+  id          String   @id @default(cuid())
+  farmId      String
+  name        String
+  description String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  farm           Farm                   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  createdBy      User                   @relation("PresetCreator", fields: [createdById], references: [id])
+  items          FertilizerPresetItem[]
+  fertilizerLogs FertilizerLog[]
+}
+
+model FertilizerPresetItem {
+  id              String @id @default(cuid())
+  presetId        String
+  inputItemId     String
+  defaultQuantity Float
+
+  preset    FertilizerPreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  inputItem InputItem        @relation(fields: [inputItemId], references: [id], onDelete: Cascade)
+}
+
+model FertilizerLog {
+  id               String   @id @default(cuid())
+  farmId           String
+  plotId           String
+  presetId         String?
+  appliedDate      String   // YYYY-MM-DD
+  totalCost        Float
+  nextReminderDate String?  // YYYY-MM-DD
+  receiptNote      String?
+  notes            String?
+  loggedById       String
+  createdAt        DateTime @default(now())
+
+  farm     Farm                @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  plot     Plot                @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  preset   FertilizerPreset?   @relation(fields: [presetId], references: [id], onDelete: SetNull)
+  loggedBy User                @relation("FertilizerLogger", fields: [loggedById], references: [id])
+  items    FertilizerLogItem[]
+}
+
+model FertilizerLogItem {
+  id               String  @id @default(cuid())
+  fertilizerLogId  String
+  inputItemId      String?
+  itemNameSnapshot String
+  unitSnapshot     String
+  quantity         Float
+  unitRateSnapshot Float
+  lineTotal        Float
+
+  fertilizerLog FertilizerLog @relation(fields: [fertilizerLogId], references: [id], onDelete: Cascade)
+  inputItem     InputItem?    @relation(fields: [inputItemId], references: [id], onDelete: SetNull)
+}
+
+model FarmExpense {
+  id          String   @id @default(cuid())
+  farmId      String
+  plotId      String?  // Nullable = Farm-wide overhead
+  expenseDate String   // YYYY-MM-DD
+  category    String   // "fuel" | "machinery_rent" | "repair" | "seeds" | "transport" | "electricity" | "tools" | "misc"
+  description String
+  quantity    Float    @default(1)
+  unitRate    Float
+  totalAmount Float
+  paymentMode String   // "cash" | "upi" | "bank" | "credit"
+  receiptNote String?
+  loggedById  String
+  createdAt   DateTime @default(now())
+
+  farm     Farm  @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  plot     Plot? @relation(fields: [plotId], references: [id], onDelete: SetNull)
+  loggedBy User  @relation("ExpenseLogger", fields: [loggedById], references: [id])
+}
+
+model HarvestSale {
+  id                String   @id @default(cuid())
+  farmId            String
+  plotId            String
+  saleDate          String   // YYYY-MM-DD
+  cropType          String
+  quantitySold      Float
+  unit              String   // "kg" | "quintal" | "ton" | "bunch"
+  saleRatePerUnit   Float
+  totalRevenue      Float
+  buyerName         String?
+  isVerifiedByOwner Boolean  @default(false)
+  loggedById        String
+  createdAt         DateTime @default(now())
+
+  farm     Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  plot     Plot @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  loggedBy User @relation("HarvestLogger", fields: [loggedById], references: [id])
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  farmId     String
+  actorId    String
+  actorRole  String   // "owner" | "manager"
+  actionType String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  farm  Farm @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id])
+}

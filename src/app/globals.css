@@ -1,0 +1,102 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1efea;
+  --border-hairline: #e2dfd7;
+  --border-strong: #ccc7bc;
+  --ink-primary: #161a17;
+  --ink-secondary: #525852;
+  --ink-muted: #767c75;
+  --forest: #1f3a2e;
+  --forest-hover: #152920;
+  --amber: #c89b3c;
+  --amber-tint: #fdf8eb;
+  --amber-ink: #7d5c14;
+  --profit: #1f6e4a;
+  --loss: #b44332;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-ledger {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+}
+
+.btn-primary {
+  background-color: var(--forest);
+  color: #ffffff;
+  border: 1px solid var(--forest);
+  border-radius: 8px;
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 80ms ease;
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--forest-hover);
+}
+.btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
+}
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-muted);
+  border-color: var(--ink-secondary);
+}
+.btn-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.input-field {
+  background-color: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--ink-primary);
+  padding: 0.625rem 0.75rem;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  width: 100%;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.input-field:focus {
+  outline: none;
+  border-color: var(--forest);
+  box-shadow: 0 0 0 2px rgba(31, 58, 46, 0.14);
+}
