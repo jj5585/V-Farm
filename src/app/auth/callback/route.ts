@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidateTag } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { syncPrismaUserFromSupabase } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -91,6 +92,8 @@ export async function GET(request: NextRequest) {
         });
       }, { maxWait: 10000, timeout: 20000 });
 
+      revalidateTag(`user-${authUser.id}`);
+      revalidateTag(`farm-${matchingInvite.farmId}`);
       return NextResponse.redirect(`${origin}/`);
     }
   }

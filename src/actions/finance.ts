@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getAuthContext, requireOwnerContext } from "@/lib/auth";
+import { revalidateFarmData } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import { formatINR } from "@/lib/format";
 import type { ExpenseCategory, PaymentMode } from "@/lib/types";
@@ -63,7 +63,7 @@ export async function createFarmExpense(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteFarmExpense(id: string) {
@@ -76,7 +76,7 @@ export async function deleteFarmExpense(id: string) {
     throw new Error("Managers can only remove expenses they logged.");
   }
   await prisma.farmExpense.delete({ where: { id: ex.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createHarvestSale(input: {
@@ -135,7 +135,7 @@ export async function createHarvestSale(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function toggleHarvestVerification(input: {
@@ -168,11 +168,11 @@ export async function toggleHarvestVerification(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteHarvestSale(id: string) {
   const ctx = await requireOwnerContext();
   await prisma.harvestSale.deleteMany({ where: { id, farmId: ctx.farm.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }

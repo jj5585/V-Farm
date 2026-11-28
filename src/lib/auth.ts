@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
@@ -82,54 +83,45 @@ export async function syncPrismaUserFromSupabase(
   };
 }
 
-/**
- * Strict server-side authentication & tenant membership guard.
- * Deduplicated per request via React.cache() and combines User + FarmMember lookup into one Prisma query.
- */
-export const getAuthContext = cache(async (): Promise<AuthContext> => {
-  const t0 = Date.now();
-  const authUser = await getSupabaseAuthUser();
-  if (!authUser) {
-    redirect("/login");
-  }
-
-  // Fast path: single Prisma query loading User + first FarmMember + Farm
-  let dbUser = await prisma.user.findUnique({
-    where: { authId: authUser.id },
-    include: {
+async function fetchUserAndFarmByAuthId(
+  authId: string
+): Promise<AuthContext | null> {
+  const dbUser = await prisma.user.findUnique({
+    where: { authId },
+    select: {
+      id: true,
+      authId: true,
+      email: true,
+      name: true,
+      avatarUrl: true,
+      phone: true,
       farmMemberships: {
-        include: { farm: true },
+        select: {
+          role: true,
+          farm: {
+            select: {
+              id: true,
+              ownerId: true,
+              name: true,
+              location: true,
+              totalAreaAcres: true,
+              primaryCrops: true,
+              currency: true,
+              paydayOfWeek: true,
+            },
+          },
+        },
         orderBy: { joinedAt: "asc" },
         take: 1,
       },
     },
   });
 
-  // Fallback for first-time Google sign-in or email-linked user
-  if (!dbUser) {
-    const synced = await syncPrismaUserFromSupabase(authUser);
-    dbUser = await prisma.user.findUnique({
-      where: { id: synced.id },
-      include: {
-        farmMemberships: {
-          include: { farm: true },
-          orderBy: { joinedAt: "asc" },
-          take: 1,
-        },
-      },
-    });
-  }
-
   const membership = dbUser?.farmMemberships[0];
-  if (!dbUser || !membership) {
-    console.log(`[perf] getAuthContext (redirect onboarding): ${Date.now() - t0}ms`);
-    redirect("/onboarding");
-  }
+  if (!dbUser || !membership) return null;
 
   const role: Role =
     membership.role.toUpperCase() === "OWNER" ? "owner" : "manager";
-
-  console.log(`[perf] getAuthContext: ${Date.now() - t0}ms`);
 
   return {
     user: {
@@ -141,18 +133,54 @@ export const getAuthContext = cache(async (): Promise<AuthContext> => {
       phone: dbUser.phone,
       role,
     },
-    farm: {
-      id: membership.farm.id,
-      ownerId: membership.farm.ownerId,
-      name: membership.farm.name,
-      location: membership.farm.location,
-      totalAreaAcres: membership.farm.totalAreaAcres,
-      primaryCrops: membership.farm.primaryCrops,
-      currency: membership.farm.currency,
-      paydayOfWeek: membership.farm.paydayOfWeek,
-    },
+    farm: membership.farm,
     role,
   };
+}
+
+function getCachedUserAndFarm(authId: string): Promise<AuthContext | null> {
+  return unstable_cache(
+    () => fetchUserAndFarmByAuthId(authId),
+    ["auth-context-v1", authId],
+    { tags: [`user-${authId}`], revalidate: 300 }
+  )();
+}
+
+/**
+ * Strict server-side authentication & tenant membership guard.
+ * Deduplicated per request via React.cache() and caches the Prisma User+Farm lookup via unstable_cache.
+ */
+export const getAuthContext = cache(async (): Promise<AuthContext> => {
+  const t0 = Date.now();
+  const authUser = await getSupabaseAuthUser();
+  if (!authUser) {
+    redirect("/login");
+  }
+
+  let ctx = await getCachedUserAndFarm(authUser.id);
+
+  // Fallback for brand-new user or email-linked account not yet keyed by authId
+  if (!ctx) {
+    await syncPrismaUserFromSupabase(authUser);
+    ctx = await fetchUserAndFarmByAuthId(authUser.id);
+    if (ctx) {
+      try {
+        revalidateTag(`user-${authUser.id}`);
+      } catch {
+        // Ignore if called during pure Server Component render before mutation
+      }
+    }
+  }
+
+  if (!ctx) {
+    console.log(
+      `[perf] getAuthContext (redirect onboarding): ${Date.now() - t0}ms`
+    );
+    redirect("/onboarding");
+  }
+
+  console.log(`[perf] getAuthContext: ${Date.now() - t0}ms`);
+  return ctx;
 });
 
 /**

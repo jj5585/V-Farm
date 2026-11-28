@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "./prisma";
 import type {
   FarmBootstrapData,
@@ -9,180 +10,513 @@ import type {
   InputCategory,
   ExpenseCategory,
   PaymentMode,
+  UserDTO,
+  PlotDTO,
+  WorkerCategoryDTO,
+  WorkerDTO,
+  InputItemDTO,
+  FertilizerPresetItemDTO,
+  FertilizerLogItemDTO,
 } from "./types";
 
-function isManagerialCategory(cat: { isOwnerOnly: boolean; name: string }): boolean {
+function isManagerialCategory(cat: {
+  isOwnerOnly: boolean;
+  name: string;
+}): boolean {
   return cat.isOwnerOnly || cat.name.toLowerCase().includes("manager");
 }
 
-export async function getFarmBootstrapData(
+async function fetchFarmBootstrapDataUncached(
   farmId: string,
   viewerRole: Role
 ): Promise<FarmBootstrapData | null> {
   const t0 = Date.now();
   const isOwner = viewerRole === "owner";
 
-  const [farm, members, invites] = await Promise.all([
+  // Single flat parallel wave: zero nested includes on large log tables.
+  // Relations are joined in memory via Maps below.
+  const [
+    farm,
+    members,
+    invites,
+    plots,
+    workerCategories,
+    workers,
+    tasks,
+    attendanceLogs,
+    advances,
+    payouts,
+    rainLogs,
+    inputItems,
+    presets,
+    presetItems,
+    fertilizerLogs,
+    fertilizerLogItems,
+    expenses,
+    harvestSales,
+    auditEvents,
+  ] = await Promise.all([
     prisma.farm.findUnique({
       where: { id: farmId },
-      include: {
-        plots: {
-          orderBy: { name: "asc" },
-        },
-        workerCategories: {
-          orderBy: { createdAt: "asc" },
-        },
-        workers: {
-          include: { category: true },
-          orderBy: { name: "asc" },
-        },
-        tasks: {
-          include: { plot: true },
-          orderBy: [{ scheduledDate: "desc" }, { createdAt: "desc" }],
-        },
-        attendanceLogs: {
-          include: { worker: true, category: true, plot: true, loggedBy: true },
-          orderBy: [{ logDate: "desc" }, { createdAt: "desc" }],
-        },
-        advances: {
-          include: { worker: true, loggedBy: true },
-          orderBy: [{ givenDate: "desc" }, { createdAt: "desc" }],
-        },
-        payouts: {
-          include: { worker: true, approvedBy: true },
-          orderBy: { paidAt: "desc" },
-        },
-        rainLogs: {
-          orderBy: { logDate: "desc" },
-        },
-        inputItems: {
-          orderBy: { name: "asc" },
-        },
-        presets: {
-          include: { items: { include: { inputItem: true } } },
-          orderBy: { createdAt: "asc" },
-        },
-        fertilizerLogs: {
-          include: {
-            plot: true,
-            preset: { select: { id: true, name: true } },
-            loggedBy: true,
-            items: true,
-          },
-          orderBy: [{ appliedDate: "desc" }, { createdAt: "desc" }],
-        },
-        expenses: {
-          include: { plot: true, loggedBy: true },
-          orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }],
-        },
-        harvestSales: {
-          include: { plot: true, loggedBy: true },
-          orderBy: [{ saleDate: "desc" }, { createdAt: "desc" }],
-        },
-        auditEvents: {
-          include: { actor: true },
-          orderBy: { createdAt: "desc" },
-          take: 30,
-        },
+      select: {
+        id: true,
+        ownerId: true,
+        name: true,
+        location: true,
+        totalAreaAcres: true,
+        primaryCrops: true,
+        currency: true,
+        paydayOfWeek: true,
       },
     }),
-    isOwner
-      ? prisma.farmMember.findMany({
-          where: { farmId },
-          include: { user: true },
-          orderBy: { joinedAt: "asc" },
-        })
-      : Promise.resolve([]),
+    prisma.farmMember.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        userId: true,
+        role: true,
+        joinedAt: true,
+        user: {
+          select: {
+            id: true,
+            authId: true,
+            email: true,
+            name: true,
+            avatarUrl: true,
+            phone: true,
+            role: true,
+          },
+        },
+      },
+      orderBy: { joinedAt: "asc" },
+    }),
     isOwner
       ? prisma.farmInvite.findMany({
           where: { farmId },
-          include: { invitedBy: true },
+          select: {
+            id: true,
+            farmId: true,
+            email: true,
+            token: true,
+            role: true,
+            status: true,
+            invitedById: true,
+            expiresAt: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve([]),
+    prisma.plot.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        name: true,
+        cropType: true,
+        areaAcres: true,
+        notes: true,
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.workerCategory.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        name: true,
+        payType: true,
+        defaultRate: true,
+        unitLabel: true,
+        isOwnerOnly: true,
+        createdById: true,
+        createdByRole: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.worker.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        categoryId: true,
+        name: true,
+        phone: true,
+        customRateOverride: true,
+        isActive: true,
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.task.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        plotId: true,
+        title: true,
+        scheduledDate: true,
+        status: true,
+        notes: true,
+      },
+      orderBy: [{ scheduledDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.attendanceLog.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        workerId: true,
+        categoryId: true,
+        plotId: true,
+        taskId: true,
+        logDate: true,
+        attendanceValue: true,
+        pieceUnits: true,
+        overtimeHours: true,
+        overtimeAmount: true,
+        appliedRate: true,
+        calculatedWage: true,
+        payrollStatus: true,
+        paidAt: true,
+        notes: true,
+        loggedById: true,
+      },
+      orderBy: [{ logDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.workerAdvance.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        workerId: true,
+        amount: true,
+        givenDate: true,
+        isSettled: true,
+        settledAt: true,
+        notes: true,
+        loggedById: true,
+      },
+      orderBy: [{ givenDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.payrollPayout.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        workerId: true,
+        periodStart: true,
+        periodEnd: true,
+        grossWages: true,
+        advancesDeducted: true,
+        netPaid: true,
+        paidAt: true,
+        approvedById: true,
+        notes: true,
+      },
+      orderBy: { paidAt: "desc" },
+    }),
+    prisma.rainLog.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        logDate: true,
+        intensity: true,
+        rainfallMm: true,
+        notes: true,
+        loggedById: true,
+      },
+      orderBy: { logDate: "desc" },
+    }),
+    prisma.inputItem.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        name: true,
+        category: true,
+        unit: true,
+        currentUnitRate: true,
+        currentStock: true,
+        lowStockThreshold: true,
+        updatedById: true,
+        updatedByRole: true,
+        updatedAt: true,
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.fertilizerPreset.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        name: true,
+        description: true,
+        createdById: true,
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.fertilizerPresetItem.findMany({
+      where: { preset: { farmId } },
+      select: {
+        id: true,
+        presetId: true,
+        inputItemId: true,
+        defaultQuantity: true,
+      },
+    }),
+    prisma.fertilizerLog.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        plotId: true,
+        presetId: true,
+        appliedDate: true,
+        totalCost: true,
+        nextReminderDate: true,
+        receiptNote: true,
+        notes: true,
+        loggedById: true,
+      },
+      orderBy: [{ appliedDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.fertilizerLogItem.findMany({
+      where: { fertilizerLog: { farmId } },
+      select: {
+        id: true,
+        fertilizerLogId: true,
+        inputItemId: true,
+        itemNameSnapshot: true,
+        unitSnapshot: true,
+        quantity: true,
+        unitRateSnapshot: true,
+        lineTotal: true,
+      },
+    }),
+    prisma.farmExpense.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        plotId: true,
+        expenseDate: true,
+        category: true,
+        description: true,
+        quantity: true,
+        unitRate: true,
+        totalAmount: true,
+        paymentMode: true,
+        receiptNote: true,
+        loggedById: true,
+      },
+      orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.harvestSale.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        plotId: true,
+        saleDate: true,
+        cropType: true,
+        quantitySold: true,
+        unit: true,
+        saleRatePerUnit: true,
+        totalRevenue: true,
+        buyerName: true,
+        isVerifiedByOwner: true,
+        loggedById: true,
+      },
+      orderBy: [{ saleDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.auditEvent.findMany({
+      where: { farmId },
+      select: {
+        id: true,
+        farmId: true,
+        actorId: true,
+        actorRole: true,
+        actionType: true,
+        summary: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
   ]);
 
-  console.log(`[perf] getFarmBootstrapData (${viewerRole}): ${Date.now() - t0}ms`);
+  console.log(
+    `[perf] getFarmBootstrapData (${viewerRole}, uncached): ${Date.now() - t0}ms`
+  );
 
   if (!farm) return null;
 
-  // Strict server-side filtering for MANAGER users:
-  // Exclude Owner-only / managerial categories, their workers, and all tied labor/payroll rows.
+  // Build in-memory lookup Maps
+  const userById = new Map<string, UserDTO>();
+  for (const m of members) {
+    userById.set(m.user.id, {
+      id: m.user.id,
+      authId: m.user.authId,
+      email: m.user.email,
+      name: m.user.name,
+      avatarUrl: m.user.avatarUrl,
+      phone: m.user.phone,
+      role: (m.role === "OWNER" ? "owner" : "manager") as Role,
+    });
+  }
+
+  const plotById = new Map<string, PlotDTO>();
+  const plotDTOs: PlotDTO[] = plots.map((p) => {
+    const dto: PlotDTO = {
+      id: p.id,
+      farmId: p.farmId,
+      name: p.name,
+      cropType: p.cropType,
+      areaAcres: p.areaAcres,
+      notes: p.notes,
+    };
+    plotById.set(dto.id, dto);
+    return dto;
+  });
+
+  // Strict server-side filtering for MANAGER users
   const restrictedCategoryIds = new Set<string>(
     isOwner
       ? []
-      : farm.workerCategories
+      : workerCategories
           .filter((c) => isManagerialCategory(c))
           .map((c) => c.id)
   );
 
-  const visibleCategories = isOwner
-    ? farm.workerCategories
-    : farm.workerCategories.filter((c) => !restrictedCategoryIds.has(c.id));
+  const categoryById = new Map<string, WorkerCategoryDTO>();
+  const visibleCategoryDTOs: WorkerCategoryDTO[] = [];
+  for (const c of workerCategories) {
+    if (!isOwner && restrictedCategoryIds.has(c.id)) continue;
+    const dto: WorkerCategoryDTO = {
+      id: c.id,
+      farmId: c.farmId,
+      name: c.name,
+      payType: c.payType as PayType,
+      defaultRate: c.defaultRate,
+      unitLabel: c.unitLabel,
+      isOwnerOnly: c.isOwnerOnly,
+      createdById: c.createdById,
+      createdByRole: c.createdByRole as Role,
+      createdAt: c.createdAt.toISOString(),
+    };
+    categoryById.set(dto.id, dto);
+    visibleCategoryDTOs.push(dto);
+  }
 
   const restrictedWorkerIds = new Set<string>(
     isOwner
       ? []
-      : farm.workers
+      : workers
           .filter((w) => restrictedCategoryIds.has(w.categoryId))
           .map((w) => w.id)
   );
 
-  const visibleWorkers = isOwner
-    ? farm.workers
-    : farm.workers.filter((w) => !restrictedWorkerIds.has(w.id));
+  const workerById = new Map<string, WorkerDTO>();
+  const visibleWorkerDTOs: WorkerDTO[] = [];
+  for (const w of workers) {
+    if (!isOwner && restrictedWorkerIds.has(w.id)) continue;
+    const dto: WorkerDTO = {
+      id: w.id,
+      farmId: w.farmId,
+      categoryId: w.categoryId,
+      name: w.name,
+      phone: w.phone,
+      customRateOverride: w.customRateOverride,
+      isActive: w.isActive,
+      category: categoryById.get(w.categoryId),
+    };
+    workerById.set(dto.id, {
+      id: w.id,
+      farmId: w.farmId,
+      categoryId: w.categoryId,
+      name: w.name,
+      phone: w.phone,
+      customRateOverride: w.customRateOverride,
+      isActive: w.isActive,
+    });
+    visibleWorkerDTOs.push(dto);
+  }
+
+  const inputItemById = new Map<string, InputItemDTO>();
+  const inputItemDTOs: InputItemDTO[] = inputItems.map((i) => {
+    const dto: InputItemDTO = {
+      id: i.id,
+      farmId: i.farmId,
+      name: i.name,
+      category: i.category as InputCategory,
+      unit: i.unit,
+      currentUnitRate: i.currentUnitRate,
+      currentStock: i.currentStock,
+      lowStockThreshold: i.lowStockThreshold,
+      updatedById: i.updatedById,
+      updatedByRole: i.updatedByRole as Role,
+      updatedAt: i.updatedAt.toISOString(),
+    };
+    inputItemById.set(dto.id, dto);
+    return dto;
+  });
+
+  const presetItemsByPresetId = new Map<string, FertilizerPresetItemDTO[]>();
+  for (const pi of presetItems) {
+    const list = presetItemsByPresetId.get(pi.presetId) ?? [];
+    list.push({
+      id: pi.id,
+      presetId: pi.presetId,
+      inputItemId: pi.inputItemId,
+      defaultQuantity: pi.defaultQuantity,
+      inputItem: inputItemById.get(pi.inputItemId),
+    });
+    presetItemsByPresetId.set(pi.presetId, list);
+  }
+
+  const presetSummaryById = new Map<string, { id: string; name: string }>();
+  for (const pr of presets) {
+    presetSummaryById.set(pr.id, { id: pr.id, name: pr.name });
+  }
+
+  const logItemsByLogId = new Map<string, FertilizerLogItemDTO[]>();
+  for (const li of fertilizerLogItems) {
+    const list = logItemsByLogId.get(li.fertilizerLogId) ?? [];
+    list.push({
+      id: li.id,
+      fertilizerLogId: li.fertilizerLogId,
+      inputItemId: li.inputItemId,
+      itemNameSnapshot: li.itemNameSnapshot,
+      unitSnapshot: li.unitSnapshot,
+      quantity: li.quantity,
+      unitRateSnapshot: li.unitRateSnapshot,
+      lineTotal: li.lineTotal,
+    });
+    logItemsByLogId.set(li.fertilizerLogId, list);
+  }
 
   const visibleAttendance = isOwner
-    ? farm.attendanceLogs
-    : farm.attendanceLogs.filter(
+    ? attendanceLogs
+    : attendanceLogs.filter(
         (a) =>
           !restrictedWorkerIds.has(a.workerId) &&
           !restrictedCategoryIds.has(a.categoryId)
       );
 
   const visibleAdvances = isOwner
-    ? farm.advances
-    : farm.advances.filter((adv) => !restrictedWorkerIds.has(adv.workerId));
+    ? advances
+    : advances.filter((adv) => !restrictedWorkerIds.has(adv.workerId));
 
   const visiblePayouts = isOwner
-    ? farm.payouts
-    : farm.payouts.filter((p) => !restrictedWorkerIds.has(p.workerId));
-
-  const mapUser = (u: {
-    id: string;
-    authId: string;
-    email: string;
-    name: string;
-    avatarUrl: string | null;
-    phone: string | null;
-    role: string;
-  }) => ({
-    id: u.id,
-    authId: u.authId,
-    email: u.email,
-    name: u.name,
-    avatarUrl: u.avatarUrl,
-    phone: u.phone,
-    role: (u.role === "manager" ? "manager" : "owner") as Role,
-  });
+    ? payouts
+    : payouts.filter((p) => !restrictedWorkerIds.has(p.workerId));
 
   return {
-    farm: {
-      id: farm.id,
-      ownerId: farm.ownerId,
-      name: farm.name,
-      location: farm.location,
-      totalAreaAcres: farm.totalAreaAcres,
-      primaryCrops: farm.primaryCrops,
-      currency: farm.currency,
-      paydayOfWeek: farm.paydayOfWeek,
-    },
-    users: isOwner
-      ? members.map((m) => ({
-          ...mapUser(m.user),
-          role: (m.role === "OWNER" ? "owner" : "manager") as Role,
-        }))
-      : [],
+    farm,
+    users: isOwner ? Array.from(userById.values()) : [],
     members: isOwner
       ? members.map((m) => ({
           id: m.id,
@@ -190,7 +524,7 @@ export async function getFarmBootstrapData(
           userId: m.userId,
           role: (m.role === "OWNER" ? "OWNER" : "MANAGER") as "OWNER" | "MANAGER",
           joinedAt: m.joinedAt.toISOString(),
-          user: mapUser(m.user),
+          user: userById.get(m.user.id)!,
         }))
       : [],
     invites: isOwner
@@ -204,53 +538,13 @@ export async function getFarmBootstrapData(
           invitedById: inv.invitedById,
           expiresAt: inv.expiresAt.toISOString(),
           createdAt: inv.createdAt.toISOString(),
-          invitedBy: inv.invitedBy ? mapUser(inv.invitedBy) : undefined,
+          invitedBy: userById.get(inv.invitedById),
         }))
       : [],
-    plots: farm.plots.map((p) => ({
-      id: p.id,
-      farmId: p.farmId,
-      name: p.name,
-      cropType: p.cropType,
-      areaAcres: p.areaAcres,
-      notes: p.notes,
-    })),
-    workerCategories: visibleCategories.map((c) => ({
-      id: c.id,
-      farmId: c.farmId,
-      name: c.name,
-      payType: c.payType as PayType,
-      defaultRate: c.defaultRate,
-      unitLabel: c.unitLabel,
-      isOwnerOnly: c.isOwnerOnly,
-      createdById: c.createdById,
-      createdByRole: c.createdByRole as Role,
-      createdAt: c.createdAt.toISOString(),
-    })),
-    workers: visibleWorkers.map((w) => ({
-      id: w.id,
-      farmId: w.farmId,
-      categoryId: w.categoryId,
-      name: w.name,
-      phone: w.phone,
-      customRateOverride: w.customRateOverride,
-      isActive: w.isActive,
-      category: w.category
-        ? {
-            id: w.category.id,
-            farmId: w.category.farmId,
-            name: w.category.name,
-            payType: w.category.payType as PayType,
-            defaultRate: w.category.defaultRate,
-            unitLabel: w.category.unitLabel,
-            isOwnerOnly: w.category.isOwnerOnly,
-            createdById: w.category.createdById,
-            createdByRole: w.category.createdByRole as Role,
-            createdAt: w.category.createdAt.toISOString(),
-          }
-        : undefined,
-    })),
-    tasks: farm.tasks.map((t) => ({
+    plots: plotDTOs,
+    workerCategories: visibleCategoryDTOs,
+    workers: visibleWorkerDTOs,
+    tasks: tasks.map((t) => ({
       id: t.id,
       farmId: t.farmId,
       plotId: t.plotId,
@@ -258,16 +552,7 @@ export async function getFarmBootstrapData(
       scheduledDate: t.scheduledDate,
       status: t.status as TaskStatus,
       notes: t.notes,
-      plot: t.plot
-        ? {
-            id: t.plot.id,
-            farmId: t.plot.farmId,
-            name: t.plot.name,
-            cropType: t.plot.cropType,
-            areaAcres: t.plot.areaAcres,
-            notes: t.plot.notes,
-          }
-        : null,
+      plot: t.plotId ? plotById.get(t.plotId) ?? null : null,
     })),
     attendanceLogs: visibleAttendance.map((a) => ({
       id: a.id,
@@ -287,42 +572,10 @@ export async function getFarmBootstrapData(
       paidAt: a.paidAt ? a.paidAt.toISOString() : null,
       notes: a.notes,
       loggedById: a.loggedById,
-      worker: a.worker
-        ? {
-            id: a.worker.id,
-            farmId: a.worker.farmId,
-            categoryId: a.worker.categoryId,
-            name: a.worker.name,
-            phone: a.worker.phone,
-            customRateOverride: a.worker.customRateOverride,
-            isActive: a.worker.isActive,
-          }
-        : undefined,
-      category: a.category
-        ? {
-            id: a.category.id,
-            farmId: a.category.farmId,
-            name: a.category.name,
-            payType: a.category.payType as PayType,
-            defaultRate: a.category.defaultRate,
-            unitLabel: a.category.unitLabel,
-            isOwnerOnly: a.category.isOwnerOnly,
-            createdById: a.category.createdById,
-            createdByRole: a.category.createdByRole as Role,
-            createdAt: a.category.createdAt.toISOString(),
-          }
-        : undefined,
-      plot: a.plot
-        ? {
-            id: a.plot.id,
-            farmId: a.plot.farmId,
-            name: a.plot.name,
-            cropType: a.plot.cropType,
-            areaAcres: a.plot.areaAcres,
-            notes: a.plot.notes,
-          }
-        : null,
-      loggedBy: a.loggedBy ? mapUser(a.loggedBy) : undefined,
+      worker: workerById.get(a.workerId),
+      category: categoryById.get(a.categoryId),
+      plot: a.plotId ? plotById.get(a.plotId) ?? null : null,
+      loggedBy: userById.get(a.loggedById),
     })),
     advances: visibleAdvances.map((adv) => ({
       id: adv.id,
@@ -334,18 +587,8 @@ export async function getFarmBootstrapData(
       settledAt: adv.settledAt ? adv.settledAt.toISOString() : null,
       notes: adv.notes,
       loggedById: adv.loggedById,
-      worker: adv.worker
-        ? {
-            id: adv.worker.id,
-            farmId: adv.worker.farmId,
-            categoryId: adv.worker.categoryId,
-            name: adv.worker.name,
-            phone: adv.worker.phone,
-            customRateOverride: adv.worker.customRateOverride,
-            isActive: adv.worker.isActive,
-          }
-        : undefined,
-      loggedBy: adv.loggedBy ? mapUser(adv.loggedBy) : undefined,
+      worker: workerById.get(adv.workerId),
+      loggedBy: userById.get(adv.loggedById),
     })),
     payouts: visiblePayouts.map((p) => ({
       id: p.id,
@@ -359,20 +602,10 @@ export async function getFarmBootstrapData(
       paidAt: p.paidAt.toISOString(),
       approvedById: p.approvedById,
       notes: p.notes,
-      worker: p.worker
-        ? {
-            id: p.worker.id,
-            farmId: p.worker.farmId,
-            categoryId: p.worker.categoryId,
-            name: p.worker.name,
-            phone: p.worker.phone,
-            customRateOverride: p.worker.customRateOverride,
-            isActive: p.worker.isActive,
-          }
-        : undefined,
-      approvedBy: p.approvedBy ? mapUser(p.approvedBy) : undefined,
+      worker: workerById.get(p.workerId),
+      approvedBy: userById.get(p.approvedById),
     })),
-    rainLogs: farm.rainLogs.map((r) => ({
+    rainLogs: rainLogs.map((r) => ({
       id: r.id,
       farmId: r.farmId,
       logDate: r.logDate,
@@ -381,48 +614,16 @@ export async function getFarmBootstrapData(
       notes: r.notes,
       loggedById: r.loggedById,
     })),
-    inputItems: farm.inputItems.map((i) => ({
-      id: i.id,
-      farmId: i.farmId,
-      name: i.name,
-      category: i.category as InputCategory,
-      unit: i.unit,
-      currentUnitRate: i.currentUnitRate,
-      currentStock: i.currentStock,
-      lowStockThreshold: i.lowStockThreshold,
-      updatedById: i.updatedById,
-      updatedByRole: i.updatedByRole as Role,
-      updatedAt: i.updatedAt.toISOString(),
-    })),
-    presets: farm.presets.map((pr) => ({
+    inputItems: inputItemDTOs,
+    presets: presets.map((pr) => ({
       id: pr.id,
       farmId: pr.farmId,
       name: pr.name,
       description: pr.description,
       createdById: pr.createdById,
-      items: pr.items.map((pi) => ({
-        id: pi.id,
-        presetId: pi.presetId,
-        inputItemId: pi.inputItemId,
-        defaultQuantity: pi.defaultQuantity,
-        inputItem: pi.inputItem
-          ? {
-              id: pi.inputItem.id,
-              farmId: pi.inputItem.farmId,
-              name: pi.inputItem.name,
-              category: pi.inputItem.category as InputCategory,
-              unit: pi.inputItem.unit,
-              currentUnitRate: pi.inputItem.currentUnitRate,
-              currentStock: pi.inputItem.currentStock,
-              lowStockThreshold: pi.inputItem.lowStockThreshold,
-              updatedById: pi.inputItem.updatedById,
-              updatedByRole: pi.inputItem.updatedByRole as Role,
-              updatedAt: pi.inputItem.updatedAt.toISOString(),
-            }
-          : undefined,
-      })),
+      items: presetItemsByPresetId.get(pr.id) ?? [],
     })),
-    fertilizerLogs: farm.fertilizerLogs.map((fl) => ({
+    fertilizerLogs: fertilizerLogs.map((fl) => ({
       id: fl.id,
       farmId: fl.farmId,
       plotId: fl.plotId,
@@ -433,30 +634,12 @@ export async function getFarmBootstrapData(
       receiptNote: fl.receiptNote,
       notes: fl.notes,
       loggedById: fl.loggedById,
-      plot: fl.plot
-        ? {
-            id: fl.plot.id,
-            farmId: fl.plot.farmId,
-            name: fl.plot.name,
-            cropType: fl.plot.cropType,
-            areaAcres: fl.plot.areaAcres,
-            notes: fl.plot.notes,
-          }
-        : undefined,
-      preset: fl.preset,
-      loggedBy: fl.loggedBy ? mapUser(fl.loggedBy) : undefined,
-      items: fl.items.map((li) => ({
-        id: li.id,
-        fertilizerLogId: li.fertilizerLogId,
-        inputItemId: li.inputItemId,
-        itemNameSnapshot: li.itemNameSnapshot,
-        unitSnapshot: li.unitSnapshot,
-        quantity: li.quantity,
-        unitRateSnapshot: li.unitRateSnapshot,
-        lineTotal: li.lineTotal,
-      })),
+      plot: plotById.get(fl.plotId),
+      preset: fl.presetId ? presetSummaryById.get(fl.presetId) ?? null : null,
+      loggedBy: userById.get(fl.loggedById),
+      items: logItemsByLogId.get(fl.id) ?? [],
     })),
-    expenses: farm.expenses.map((ex) => ({
+    expenses: expenses.map((ex) => ({
       id: ex.id,
       farmId: ex.farmId,
       plotId: ex.plotId,
@@ -469,19 +652,10 @@ export async function getFarmBootstrapData(
       paymentMode: ex.paymentMode as PaymentMode,
       receiptNote: ex.receiptNote,
       loggedById: ex.loggedById,
-      plot: ex.plot
-        ? {
-            id: ex.plot.id,
-            farmId: ex.plot.farmId,
-            name: ex.plot.name,
-            cropType: ex.plot.cropType,
-            areaAcres: ex.plot.areaAcres,
-            notes: ex.plot.notes,
-          }
-        : null,
-      loggedBy: ex.loggedBy ? mapUser(ex.loggedBy) : undefined,
+      plot: ex.plotId ? plotById.get(ex.plotId) ?? null : null,
+      loggedBy: userById.get(ex.loggedById),
     })),
-    harvestSales: farm.harvestSales.map((hs) => ({
+    harvestSales: harvestSales.map((hs) => ({
       id: hs.id,
       farmId: hs.farmId,
       plotId: hs.plotId,
@@ -494,19 +668,10 @@ export async function getFarmBootstrapData(
       buyerName: hs.buyerName,
       isVerifiedByOwner: hs.isVerifiedByOwner,
       loggedById: hs.loggedById,
-      plot: hs.plot
-        ? {
-            id: hs.plot.id,
-            farmId: hs.plot.farmId,
-            name: hs.plot.name,
-            cropType: hs.plot.cropType,
-            areaAcres: hs.plot.areaAcres,
-            notes: hs.plot.notes,
-          }
-        : undefined,
-      loggedBy: hs.loggedBy ? mapUser(hs.loggedBy) : undefined,
+      plot: plotById.get(hs.plotId),
+      loggedBy: userById.get(hs.loggedById),
     })),
-    auditEvents: farm.auditEvents.map((ae) => ({
+    auditEvents: auditEvents.map((ae) => ({
       id: ae.id,
       farmId: ae.farmId,
       actorId: ae.actorId,
@@ -514,7 +679,21 @@ export async function getFarmBootstrapData(
       actionType: ae.actionType,
       summary: ae.summary,
       createdAt: ae.createdAt.toISOString(),
-      actor: ae.actor ? mapUser(ae.actor) : undefined,
+      actor: userById.get(ae.actorId),
     })),
   };
+}
+
+export async function getFarmBootstrapData(
+  farmId: string,
+  viewerRole: Role
+): Promise<FarmBootstrapData | null> {
+  const t0 = Date.now();
+  const data = await unstable_cache(
+    () => fetchFarmBootstrapDataUncached(farmId, viewerRole),
+    ["farm-bootstrap-v1", farmId, viewerRole],
+    { tags: [`farm-${farmId}`], revalidate: 60 }
+  )();
+  console.log(`[perf] getFarmBootstrapData (${viewerRole}): ${Date.now() - t0}ms`);
+  return data;
 }

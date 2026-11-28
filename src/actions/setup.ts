@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getAuthContext, requireOwnerContext } from "@/lib/auth";
+import { revalidateFarmData, revalidateUserAuth } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import { formatINR } from "@/lib/format";
 import type { PayType, TaskStatus } from "@/lib/types";
@@ -28,7 +28,8 @@ export async function updateFarmProfile(input: {
       paydayOfWeek: Number(input.paydayOfWeek),
     },
   });
-  revalidatePath("/");
+  revalidateUserAuth(ctx.user.authId);
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createPlot(input: {
@@ -47,7 +48,7 @@ export async function createPlot(input: {
       notes: input.notes?.trim() || null,
     },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function updatePlot(input: {
@@ -67,13 +68,13 @@ export async function updatePlot(input: {
       notes: input.notes?.trim() || null,
     },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deletePlot(id: string) {
   const ctx = await requireOwnerContext();
   await prisma.plot.deleteMany({ where: { id, farmId: ctx.farm.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createWorkerCategory(input: {
@@ -126,7 +127,7 @@ export async function createWorkerCategory(input: {
         ]
       : []),
   ]);
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function updateWorkerCategoryRate(input: {
@@ -182,7 +183,7 @@ export async function updateWorkerCategoryRate(input: {
         ]
       : []),
   ]);
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteWorkerCategory(id: string) {
@@ -196,7 +197,7 @@ export async function deleteWorkerCategory(id: string) {
   await prisma.workerCategory.deleteMany({
     where: { id, farmId: ctx.farm.id },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createWorker(input: {
@@ -228,7 +229,7 @@ export async function createWorker(input: {
       isActive: true,
     },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function updateWorker(input: {
@@ -273,13 +274,13 @@ export async function updateWorker(input: {
       isActive: input.isActive,
     },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteWorker(id: string) {
   const ctx = await requireOwnerContext();
   await prisma.worker.deleteMany({ where: { id, farmId: ctx.farm.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createTask(input: {
@@ -308,7 +309,7 @@ export async function createTask(input: {
       createdById: ctx.user.id,
     },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function updateTaskStatus(input: {
@@ -320,11 +321,11 @@ export async function updateTaskStatus(input: {
     where: { id: input.id, farmId: ctx.farm.id },
     data: { status: input.status },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteTask(id: string) {
   const ctx = await requireOwnerContext();
   await prisma.task.deleteMany({ where: { id, farmId: ctx.farm.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }

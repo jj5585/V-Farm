@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getAuthContext, requireOwnerContext } from "@/lib/auth";
+import { revalidateFarmData } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import { formatINR } from "@/lib/format";
 import type { InputCategory, RainIntensity } from "@/lib/types";
@@ -46,7 +46,7 @@ export async function upsertRainLog(input: {
     },
   });
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createInputItem(input: {
@@ -88,7 +88,7 @@ export async function createInputItem(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function updateInputItem(input: {
@@ -135,13 +135,13 @@ export async function updateInputItem(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteInputItem(id: string) {
   const ctx = await requireOwnerContext();
   await prisma.inputItem.deleteMany({ where: { id, farmId: ctx.farm.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createFertilizerPreset(input: {
@@ -174,7 +174,7 @@ export async function createFertilizerPreset(input: {
     },
   });
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteFertilizerPreset(id: string) {
@@ -182,7 +182,7 @@ export async function deleteFertilizerPreset(id: string) {
   await prisma.fertilizerPreset.deleteMany({
     where: { id, farmId: ctx.farm.id },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createFertilizerLog(input: {
@@ -273,7 +273,7 @@ export async function createFertilizerLog(input: {
     });
   }, { maxWait: 10000, timeout: 20000 });
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteFertilizerLog(id: string) {
@@ -305,5 +305,5 @@ export async function deleteFertilizerLog(id: string) {
     await tx.fertilizerLog.delete({ where: { id: log.id } });
   }, { maxWait: 10000, timeout: 20000 });
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }

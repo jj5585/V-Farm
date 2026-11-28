@@ -1,7 +1,6 @@
 "use server";
 
 import crypto from "crypto";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -9,6 +8,7 @@ import {
   requireOwnerContext,
   syncPrismaUserFromSupabase,
 } from "@/lib/auth";
+import { revalidateFarmData, revalidateUserAuth } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import type { PayType } from "@/lib/types";
 
@@ -47,6 +47,7 @@ export async function completeOnboarding(input: {
     where: { userId: user.id },
   });
   if (existingMembership) {
+    revalidateUserAuth(authUser.id);
     redirect("/");
   }
 
@@ -79,7 +80,7 @@ export async function completeOnboarding(input: {
       createdByRole: "owner",
     }));
 
-  await prisma.farm.create({
+  const farm = await prisma.farm.create({
     data: {
       ownerId: user.id,
       name: farmName,
@@ -120,7 +121,8 @@ export async function completeOnboarding(input: {
     },
   });
 
-  revalidatePath("/");
+  revalidateUserAuth(authUser.id);
+  revalidateFarmData(farm.id);
   redirect("/");
 }
 
@@ -155,7 +157,7 @@ export async function createFarmInvite(input: { email?: string }) {
     }),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
   return { token: invite.token, id: invite.id };
 }
 
@@ -165,7 +167,7 @@ export async function revokeFarmInvite(inviteId: string) {
     where: { id: inviteId, farmId: ctx.farm.id, status: "PENDING" },
     data: { status: "REVOKED" },
   });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function removeFarmMember(memberId: string) {
@@ -195,7 +197,8 @@ export async function removeFarmMember(memberId: string) {
     }),
   ]);
 
-  revalidatePath("/");
+  revalidateUserAuth(target.user.authId);
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function acceptFarmInvite(token: string) {
@@ -228,38 +231,42 @@ export async function acceptFarmInvite(token: string) {
     );
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.farmMember.upsert({
-      where: {
-        farmId_userId: {
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.farmMember.upsert({
+        where: {
+          farmId_userId: {
+            farmId: invite.farmId,
+            userId: user.id,
+          },
+        },
+        update: {},
+        create: {
           farmId: invite.farmId,
           userId: user.id,
+          role: invite.role,
         },
-      },
-      update: {},
-      create: {
-        farmId: invite.farmId,
-        userId: user.id,
-        role: invite.role,
-      },
-    });
+      });
 
-    await tx.farmInvite.update({
-      where: { id: invite.id },
-      data: { status: "ACCEPTED" },
-    });
+      await tx.farmInvite.update({
+        where: { id: invite.id },
+        data: { status: "ACCEPTED" },
+      });
 
-    await tx.auditEvent.create({
-      data: {
-        farmId: invite.farmId,
-        actorId: user.id,
-        actorRole: invite.role === "OWNER" ? "owner" : "manager",
-        actionType: "invite_accepted",
-        summary: `${user.name} (${user.email}) accepted invite as Field Manager`,
-      },
-    });
-  }, { maxWait: 10000, timeout: 20000 });
+      await tx.auditEvent.create({
+        data: {
+          farmId: invite.farmId,
+          actorId: user.id,
+          actorRole: invite.role === "OWNER" ? "owner" : "manager",
+          actionType: "invite_accepted",
+          summary: `${user.name} (${user.email}) accepted invite as Field Manager`,
+        },
+      });
+    },
+    { maxWait: 10000, timeout: 20000 }
+  );
 
-  revalidatePath("/");
+  revalidateUserAuth(authUser.id);
+  revalidateFarmData(invite.farmId);
   redirect("/");
 }

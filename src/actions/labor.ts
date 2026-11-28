@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { getAuthContext, requireOwnerContext } from "@/lib/auth";
+import { revalidateFarmData } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import { formatINR } from "@/lib/format";
 
@@ -89,7 +89,7 @@ export async function logAttendance(input: {
     },
   });
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteAttendanceLog(id: string) {
@@ -113,7 +113,7 @@ export async function deleteAttendanceLog(id: string) {
     );
   }
   await prisma.attendanceLog.delete({ where: { id: log.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function createWorkerAdvance(input: {
@@ -165,7 +165,7 @@ export async function createWorkerAdvance(input: {
       : []),
   ]);
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function deleteWorkerAdvance(id: string) {
@@ -184,7 +184,7 @@ export async function deleteWorkerAdvance(id: string) {
     throw new Error("Cannot delete a settled advance.");
   }
   await prisma.workerAdvance.delete({ where: { id: adv.id } });
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function settleWorkerPayroll(input: {
@@ -279,7 +279,7 @@ export async function settleWorkerPayroll(input: {
     { maxWait: 10000, timeout: 20000 }
   );
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
 
 export async function settleAllPendingPayroll() {
@@ -297,5 +297,5 @@ export async function settleAllPendingPayroll() {
     });
   }
 
-  revalidatePath("/");
+  revalidateFarmData(ctx.farm.id);
 }
