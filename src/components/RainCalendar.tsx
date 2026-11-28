@@ -12,6 +12,7 @@ import { upsertRainLog } from "@/actions/agronomy";
 import {
   EXPENSE_CATEGORY_LABELS,
   formatINR,
+  formatMonthYearIST,
   formatNumberIN,
   formatReadableDate,
 } from "@/lib/format";
@@ -51,14 +52,10 @@ export function RainCalendar({ data, today, role }: RainCalendarProps) {
     return cells;
   }, [viewYearMonth]);
 
-  const monthTitle = useMemo(() => {
-    const dt = new Date(Date.UTC(viewYearMonth.year, viewYearMonth.month - 1, 1));
-    return new Intl.DateTimeFormat("en-IN", {
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(dt);
-  }, [viewYearMonth]);
+  const monthTitle = useMemo(
+    () => formatMonthYearIST(viewYearMonth.year, viewYearMonth.month),
+    [viewYearMonth]
+  );
 
   const monthRainSummary = useMemo(() => {
     const prefix = `${viewYearMonth.year}-${String(viewYearMonth.month).padStart(2, "0")}`;

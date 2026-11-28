@@ -34,7 +34,12 @@ import {
   updateTaskStatus,
   updateWorkerCategoryRate,
 } from "@/actions/setup";
-import { DAY_NAMES, formatINR, formatReadableDate } from "@/lib/format";
+import {
+  DAY_NAMES,
+  formatINR,
+  formatReadableDate,
+  formatShortDateFromISO,
+} from "@/lib/format";
 import type { FarmBootstrapData, PayType, Role, TaskStatus } from "@/lib/types";
 
 interface FarmSetupProps {
@@ -278,10 +283,7 @@ export function FarmSetup({
                         </div>
                         <div className="font-mono-num text-[11px] text-[#525852]">
                           /invite/{inv.token.slice(0, 12)}… · Expires{" "}
-                          {new Date(inv.expiresAt).toLocaleDateString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                          })}
+                          {formatShortDateFromISO(inv.expiresAt)}
                         </div>
                       </div>
 

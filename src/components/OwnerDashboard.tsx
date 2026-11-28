@@ -17,6 +17,7 @@ import {
 import { toggleHarvestVerification } from "@/actions/finance";
 import {
   EXPENSE_CATEGORY_LABELS,
+  formatDateTimeIST,
   formatINR,
   formatNumberIN,
   formatReadableDate,
@@ -703,12 +704,7 @@ export function OwnerDashboard({
                   <p className="text-sm font-medium text-[#161A17]">{ev.summary}</p>
                   <p className="mt-0.5 text-xs text-[#525852]">
                     {ev.actor?.name ?? ev.actorRole} ·{" "}
-                    {new Date(ev.createdAt).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatDateTimeIST(ev.createdAt)}
                   </p>
                 </div>
               </div>
